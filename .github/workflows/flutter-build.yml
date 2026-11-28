@@ -16,6 +16,10 @@ on:
       only-windows:
         type: boolean
         default: false
+      # C2 Remote Helper: compila so o Android (APKs)
+      only-android:
+        type: boolean
+        default: false
 
 # NOTE: F-Droid builder script 'flutter/build_fdroid.sh' reads environment
 # variables from this workflow!
@@ -107,7 +111,7 @@ jobs:
         run: python res/update/generate_update_metadata.py check-key
 
   generate-sbom:
-    if: ${{ !inputs.only-windows }}
+    if: ${{ !inputs.only-windows && !inputs.only-android }}
     needs: [validate-update-metadata-keys]
     runs-on: ubuntu-latest
 
@@ -141,6 +145,7 @@ jobs:
     uses: ./.github/workflows/bridge.yml
 
   build-RustDeskTempTopMostWindow:
+    if: ${{ !inputs.only-android }}
     needs: [validate-update-metadata-keys]
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     strategy:
@@ -163,6 +168,7 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
+    if: ${{ !inputs.only-android }}
     name: ${{ matrix.job.target }}
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
@@ -618,7 +624,7 @@ jobs:
 
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
   build-for-windows-sciter:
-    if: ${{ !inputs.only-windows }}
+    if: ${{ !inputs.only-windows && !inputs.only-android }}
     name: ${{ matrix.job.target }} (${{ matrix.job.os }})
     needs: [validate-update-metadata-keys]
     runs-on: ${{ matrix.job.os }}
@@ -831,7 +837,7 @@ jobs:
             ./SignOutput/rustdesk-*.exe
 
   build-rustdesk-ios:
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
     name: build rustdesk ios ipa
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -953,7 +959,7 @@ jobs:
 
 
   build-for-macOS:
-    if: ${{ !inputs.only-windows }}
+    if: ${{ !inputs.only-windows && !inputs.only-android }}
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -1384,7 +1390,7 @@ jobs:
       - build-for-windows-flutter
       - build-for-windows-sciter
     runs-on: ubuntu-latest
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -1957,8 +1963,25 @@ jobs:
           files: |
             signed-apk/rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk
 
+      - name: Rename C2 Remote Helper apk
+        # Nome fixo, sem versao, como os instaladores do Windows.
+        if: env.UPLOAD_ARTIFACT == 'true' && inputs.only-android
+        shell: bash
+        run: |
+          apk="${{ steps.sign-rustdesk.outputs.signedReleaseFile }}"
+          [ -n "$apk" ] || apk="signed-apk/rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk"
+          cp "$apk" c2-remote-helper.apk
+
+      - name: Publish C2 Remote Helper apk
+        if: env.UPLOAD_ARTIFACT == 'true' && inputs.only-android
+        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+        with:
+          prerelease: true
+          tag_name: ${{ env.TAG_NAME }}
+          files: c2-remote-helper.apk
+
   build-rustdesk-linux:
-    if: ${{ !inputs.only-windows }}
+    if: ${{ !inputs.only-windows && !inputs.only-android }}
     needs: [generate-bridge]
     name: build rustdesk linux ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.on }}
@@ -2313,7 +2336,7 @@ jobs:
   # old for it. A separate job rather than a matrix entry of build-rustdesk-linux: appimage and
   # flatpak need that job, and a failure here must not skip them.
   build-rustdesk-linux-drm:
-    if: ${{ !inputs.only-windows }}
+    if: ${{ !inputs.only-windows && !inputs.only-android }}
     needs: [generate-bridge]
     name: build rustdesk linux drm x86_64
     runs-on: ubuntu-22.04
@@ -2633,7 +2656,7 @@ jobs:
           path: ${{ env.DRM_DEB }}
 
   build-rustdesk-linux-sciter:
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
     needs: [validate-update-metadata-keys]
     runs-on: ${{ matrix.job.on }}
     name: build-rustdesk-linux-sciter ${{ matrix.job.target }}
@@ -2879,7 +2902,7 @@ jobs:
     name: Build appimage ${{ matrix.job.target }}
     needs: [build-rustdesk-linux]
     runs-on: ubuntu-22.04
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
     strategy:
       fail-fast: false
       matrix:
@@ -2934,7 +2957,7 @@ jobs:
       - build-rustdesk-linux
       - build-rustdesk-linux-sciter
     runs-on: ${{ matrix.job.on }}
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
     strategy:
       fail-fast: false
       matrix:
