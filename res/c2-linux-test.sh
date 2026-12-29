@@ -9,7 +9,7 @@ name=c2remotehelper
 fail() { echo "::error::$1"; exit 1; }
 
 sudo apt-get update -y
-sudo apt-get install -y xvfb x11-utils openbox imagemagick dbus-x11 libgl1-mesa-dri
+sudo apt-get install -y xvfb x11-utils openbox imagemagick dbus-x11 libgl1-mesa-dri libegl1 libgles2
 
 if [ "$kind" = deb ]; then
   sudo apt-get install -y "$file"
