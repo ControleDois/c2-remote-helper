@@ -20,6 +20,10 @@ on:
       only-android:
         type: boolean
         default: false
+      # C2 Remote Helper: compila so o Linux x86_64 (.deb, .rpm e AppImage), com a marca
+      only-linux:
+        type: boolean
+        default: false
 
 # NOTE: F-Droid builder script 'flutter/build_fdroid.sh' reads environment
 # variables from this workflow!
@@ -111,7 +115,7 @@ jobs:
         run: python res/update/generate_update_metadata.py check-key
 
   generate-sbom:
-    if: ${{ !inputs.only-windows && !inputs.only-android }}
+    if: ${{ !inputs.only-windows && !inputs.only-android && !inputs.only-linux }}
     needs: [validate-update-metadata-keys]
     runs-on: ubuntu-latest
 
@@ -145,7 +149,7 @@ jobs:
     uses: ./.github/workflows/bridge.yml
 
   build-RustDeskTempTopMostWindow:
-    if: ${{ !inputs.only-android }}
+    if: ${{ !inputs.only-android && !inputs.only-linux }}
     needs: [validate-update-metadata-keys]
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     strategy:
@@ -168,7 +172,7 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
-    if: ${{ !inputs.only-android }}
+    if: ${{ !inputs.only-android && !inputs.only-linux }}
     name: ${{ matrix.job.target }}
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
@@ -624,7 +628,7 @@ jobs:
 
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
   build-for-windows-sciter:
-    if: ${{ !inputs.only-windows && !inputs.only-android }}
+    if: ${{ !inputs.only-windows && !inputs.only-android && !inputs.only-linux }}
     name: ${{ matrix.job.target }} (${{ matrix.job.os }})
     needs: [validate-update-metadata-keys]
     runs-on: ${{ matrix.job.os }}
@@ -837,7 +841,7 @@ jobs:
             ./SignOutput/rustdesk-*.exe
 
   build-rustdesk-ios:
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android && !inputs.only-linux }}
     name: build rustdesk ios ipa
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -959,7 +963,7 @@ jobs:
 
 
   build-for-macOS:
-    if: ${{ !inputs.only-windows && !inputs.only-android }}
+    if: ${{ !inputs.only-windows && !inputs.only-android && !inputs.only-linux }}
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -1390,7 +1394,7 @@ jobs:
       - build-for-windows-flutter
       - build-for-windows-sciter
     runs-on: ubuntu-latest
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android && !inputs.only-linux }}
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -1471,7 +1475,7 @@ jobs:
           files: rustdesk-${{ env.VERSION }}-unsigned.tar.gz
 
   build-rustdesk-android:
-    if: ${{ !inputs.only-windows }}
+    if: ${{ !inputs.only-windows && !inputs.only-linux }}
     needs: [generate-bridge]
     name: build rustdesk android apk ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
@@ -1781,7 +1785,7 @@ jobs:
   build-rustdesk-android-universal:
     needs: [build-rustdesk-android]
     name: build rustdesk android universal apk
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-linux }}
     runs-on: ubuntu-24.04
     env:
       reltype: release
@@ -1989,23 +1993,11 @@ jobs:
       fail-fast: false
       matrix:
         # use a high level qemu-user-static
-        job:
-          - {
-              arch: x86_64,
-              target: x86_64-unknown-linux-gnu,
-              distro: ubuntu18.04,
-              on: ubuntu-22.04,
-              deb_arch: amd64,
-              vcpkg-triplet: x64-linux,
-            }
-          - {
-              arch: aarch64,
-              target: aarch64-unknown-linux-gnu,
-              distro: ubuntu18.04,
-              on: ubuntu-22.04-arm,
-              deb_arch: arm64,
-              vcpkg-triplet: arm64-linux,
-            }
+        # C2 Remote Helper (only-linux): so x86_64
+        job: >-
+          ${{ fromJSON(inputs.only-linux
+          && '[{"arch":"x86_64","target":"x86_64-unknown-linux-gnu","distro":"ubuntu18.04","on":"ubuntu-22.04","deb_arch":"amd64","vcpkg-triplet":"x64-linux"}]'
+          || '[{"arch":"x86_64","target":"x86_64-unknown-linux-gnu","distro":"ubuntu18.04","on":"ubuntu-22.04","deb_arch":"amd64","vcpkg-triplet":"x64-linux"},{"arch":"aarch64","target":"aarch64-unknown-linux-gnu","distro":"ubuntu18.04","on":"ubuntu-22.04-arm","deb_arch":"arm64","vcpkg-triplet":"arm64-linux"}]') }}
     steps:
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -2029,6 +2021,10 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           submodules: recursive
+
+      - name: Apply C2 Remote Helper brand
+        if: inputs.only-linux
+        run: bash res/c2-linux-brand.sh
 
       - name: Set Swap Space
         uses: pierotofy/set-swap-space@49819abfb41bd9b44fb781159c033dba90353a7c # v1.0
@@ -2183,6 +2179,9 @@ jobs:
             cat ~/.cargo/config
             # start build
             pushd /workspace
+            # C2 Remote Helper: o container nao recebe o env do workflow, e o build exige os dois
+            export C2_RENDEZVOUS_SERVER="${{ env.C2_RENDEZVOUS_SERVER }}"
+            export C2_RS_PUB_KEY="${{ env.C2_RS_PUB_KEY }}"
             export VCPKG_ROOT=/opt/artifacts/vcpkg
             if [[ "${{ matrix.job.arch }}" == "aarch64" ]]; then
               export JOBS="--jobs 3"
@@ -2267,7 +2266,7 @@ jobs:
             esac
             HBB=`pwd` rpmbuild ./res/rpm-flutter.spec -bb
             pushd ~/rpmbuild/RPMS/${{ matrix.job.arch }}
-            for name in rustdesk*??.rpm; do
+            for name in *.rpm; do
                 mv "$name" /workspace/"${name%%.rpm}.rpm"
             done
 
@@ -2281,12 +2280,43 @@ jobs:
             esac
             HBB=`pwd` rpmbuild ./res/rpm-flutter-suse.spec -bb
             pushd ~/rpmbuild/RPMS/${{ matrix.job.arch }}
-            for name in rustdesk*??.rpm; do
+            for name in *.rpm; do
                 mv "$name" /workspace/"${name%%.rpm}-suse.rpm"
             done
 
+      - name: Rename C2 Remote Helper Linux packages
+        # Nome fixo, sem versao, como os instaladores do Windows e o APK.
+        if: env.UPLOAD_ARTIFACT == 'true' && inputs.only-linux
+        run: |
+          cp rustdesk-${{ env.VERSION }}-x86_64.deb c2-remote-helper-x86_64.deb
+          cp c2remotehelper-${{ env.VERSION }}-0.x86_64.rpm c2-remote-helper-x86_64.rpm
+          cp c2remotehelper-${{ env.VERSION }}-0.x86_64-suse.rpm c2-remote-helper-x86_64-suse.rpm
+
+      # So publica se o .deb instala, o servico sobe e o programa aponta para o nosso servidor.
+      - name: Test C2 Remote Helper deb
+        if: env.UPLOAD_ARTIFACT == 'true' && inputs.only-linux
+        run: bash res/c2-linux-test.sh deb c2-remote-helper-x86_64.deb
+
+      - name: Upload C2 Remote Helper screenshot
+        if: always() && inputs.only-linux
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: c2-linux-screenshot
+          path: c2-linux-screenshot.png
+          if-no-files-found: ignore
+
+      - name: Publish C2 Remote Helper Linux packages
+        if: env.UPLOAD_ARTIFACT == 'true' && inputs.only-linux
+        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+        with:
+          prerelease: true
+          tag_name: ${{ env.TAG_NAME }}
+          files: |
+            c2-remote-helper-*.deb
+            c2-remote-helper-*.rpm
+
       - name: Publish debian/rpm package
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: env.UPLOAD_ARTIFACT == 'true' && !inputs.only-linux
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
@@ -2306,7 +2336,7 @@ jobs:
       # old arch image does not make sense for arch since it is "arch" which always update to date
       # and failed to makepkg arm64 on x86_64
       - name: Patch archlinux PKGBUILD
-        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true' && !inputs.only-linux
         run: |
           sed -i "s/x86_64/${{ matrix.job.arch }}/g" res/PKGBUILD
           if [[ "${{ matrix.job.arch }}" == "aarch64" ]]; then
@@ -2314,7 +2344,7 @@ jobs:
           fi
 
       - name: Build archlinux package
-        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true' && !inputs.only-linux
         uses: rustdesk-org/arch-makepkg-action@04200739ed1d0bf6f2188b6736b26a767c57a7f9 # no release tag; commit 2026-05-26
         with:
           packages:
@@ -2322,7 +2352,7 @@ jobs:
             cd res && HBB=`pwd`/.. FLUTTER=1 makepkg -f
 
       - name: Publish archlinux package
-        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true'
+        if: matrix.job.arch == 'x86_64' && env.UPLOAD_ARTIFACT == 'true' && !inputs.only-linux
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
@@ -2336,7 +2366,7 @@ jobs:
   # old for it. A separate job rather than a matrix entry of build-rustdesk-linux: appimage and
   # flatpak need that job, and a failure here must not skip them.
   build-rustdesk-linux-drm:
-    if: ${{ !inputs.only-windows && !inputs.only-android }}
+    if: ${{ !inputs.only-windows && !inputs.only-android && !inputs.only-linux }}
     needs: [generate-bridge]
     name: build rustdesk linux drm x86_64
     runs-on: ubuntu-22.04
@@ -2656,7 +2686,7 @@ jobs:
           path: ${{ env.DRM_DEB }}
 
   build-rustdesk-linux-sciter:
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android && !inputs.only-linux }}
     needs: [validate-update-metadata-keys]
     runs-on: ${{ matrix.job.on }}
     name: build-rustdesk-linux-sciter ${{ matrix.job.target }}
@@ -2906,14 +2936,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job:
-          - { target: x86_64-unknown-linux-gnu, arch: x86_64 }
-          - { target: aarch64-unknown-linux-gnu, arch: aarch64 }
+        # C2 Remote Helper (only-linux): so x86_64
+        job: >-
+          ${{ fromJSON(inputs.only-linux
+          && '[{"target":"x86_64-unknown-linux-gnu","arch":"x86_64"}]'
+          || '[{"target":"x86_64-unknown-linux-gnu","arch":"x86_64"},{"target":"aarch64-unknown-linux-gnu","arch":"aarch64"}]') }}
     steps:
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           submodules: recursive
+
+      - name: Apply C2 Remote Helper brand
+        if: inputs.only-linux
+        run: bash res/c2-linux-brand.sh
 
       - name: Download Binary
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -2942,8 +2978,22 @@ jobs:
           sudo appimage-builder --skip-tests --recipe ./AppImageBuilder-${{ matrix.job.arch }}.yml
           cmp AppDir/AppRun appimage-build/AppRun/v2.0.0/AppRun-Release-${{ matrix.job.arch }}
 
+      - name: Test C2 Remote Helper appimage
+        if: env.UPLOAD_ARTIFACT == 'true' && inputs.only-linux
+        run: |
+          cp ./appimage/C2RemoteHelper-*.AppImage c2-remote-helper-x86_64.AppImage
+          bash res/c2-linux-test.sh appimage c2-remote-helper-x86_64.AppImage
+
+      - name: Publish C2 Remote Helper appimage
+        if: env.UPLOAD_ARTIFACT == 'true' && inputs.only-linux
+        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+        with:
+          prerelease: true
+          tag_name: ${{ env.TAG_NAME }}
+          files: c2-remote-helper-x86_64.AppImage
+
       - name: Publish appimage package
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: env.UPLOAD_ARTIFACT == 'true' && !inputs.only-linux
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
@@ -2957,7 +3007,7 @@ jobs:
       - build-rustdesk-linux
       - build-rustdesk-linux-sciter
     runs-on: ${{ matrix.job.on }}
-    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android }}
+    if: ${{ (inputs.upload-artifact) && !inputs.only-windows && !inputs.only-android && !inputs.only-linux }}
     strategy:
       fail-fast: false
       matrix:

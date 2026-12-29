@@ -1,0 +1,28 @@
+name: C2 Remote Helper - Linux
+
+# Build do C2RemoteHelper so para Linux x86_64. Roda na mao, pela aba Actions, ou ao
+# enviar uma tag c2-linux-* (ex.: git tag c2-linux-2 && git push origin c2-linux-2).
+# Gera .deb (Ubuntu, Mint, Debian), .rpm (Fedora e openSUSE) e AppImage (qualquer
+# distribuicao, sem instalar) na mesma pre-release do Windows e do Android.
+on:
+  push:
+    tags:
+      - "c2-linux-*"
+  workflow_dispatch:
+    inputs:
+      upload-tag:
+        description: "Tag da pre-release com os pacotes"
+        type: string
+        default: "c2-nightly"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    uses: ./.github/workflows/flutter-build.yml
+    secrets: inherit
+    with:
+      upload-artifact: true
+      upload-tag: ${{ inputs.upload-tag || 'c2-nightly' }}
+      only-linux: true
