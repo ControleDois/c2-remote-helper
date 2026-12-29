@@ -9,7 +9,7 @@ name=c2remotehelper
 fail() { echo "::error::$1"; exit 1; }
 
 sudo apt-get update -y
-sudo apt-get install -y xvfb xdotool imagemagick dbus-x11
+sudo apt-get install -y xvfb x11-utils openbox imagemagick dbus-x11 libgl1-mesa-dri
 
 if [ "$kind" = deb ]; then
   sudo apt-get install -y "$file"
@@ -33,13 +33,22 @@ grep -qaF -- "$C2_RS_PUB_KEY" "$lib" || fail "o programa nao tem a nossa chave p
 version=$(timeout 60 xvfb-run -a "$app" --version | tail -1) || fail "--version falhou"
 echo "::notice::$kind: versao $version"
 
-# Abre a janela de verdade e tira uma foto. So informa: tela virtual falha por motivos alheios ao pacote.
+# Abre a janela de verdade, numa tela virtual, e tira uma foto.
 cat > /tmp/c2-window.sh <<'INNER'
+openbox >/dev/null 2>&1 &
 "$1" >/tmp/c2-app.log 2>&1 &
+pid=$!
 sleep 30
-xdotool search --onlyvisible --name . getwindowname %@ 2>/dev/null | sort -u | tr '\n' ',' > /tmp/c2-windows.txt || true
+kill -0 "$pid" 2>/dev/null && echo sim > /tmp/c2-alive.txt || echo nao > /tmp/c2-alive.txt
+xwininfo -root -tree | grep -E '"[^"]+"' | grep -viE 'openbox' > /tmp/c2-windows.txt || true
 import -window root "$2" || true
 INNER
+rm -f /tmp/c2-alive.txt /tmp/c2-windows.txt
 timeout 120 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash /tmp/c2-window.sh "$app" "$PWD/c2-linux-screenshot.png" || true
-tail -20 /tmp/c2-app.log || true
-echo "::notice::$kind: janelas abertas: $(cat /tmp/c2-windows.txt 2>/dev/null || true)"
+
+one_line() { tr '\n' '|' | cut -c1-3000; }
+echo "::notice::$kind: continua aberto depois de 30s: $(cat /tmp/c2-alive.txt 2>/dev/null || echo '?')"
+echo "::notice::$kind: janelas: $(one_line < /tmp/c2-windows.txt || true)"
+echo "::notice::$kind: cores na foto: $(identify -format %k c2-linux-screenshot.png 2>/dev/null || echo '?')"
+echo "::notice::$kind: log: $(tail -15 /tmp/c2-app.log | one_line || true)"
+grep -q C2RemoteHelper /tmp/c2-windows.txt || fail "a janela do C2RemoteHelper nao abriu"

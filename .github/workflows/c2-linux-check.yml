@@ -1,0 +1,40 @@
+name: C2 Remote Helper - Linux (teste)
+
+# Baixa o pacote ja publicado e repete o teste, sem compilar (alguns minutos).
+# Roda pela aba Actions ou ao enviar uma tag c2-check-linux-*.
+on:
+  push:
+    tags:
+      - "c2-check-linux-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  C2_RENDEZVOUS_SERVER: "${{ vars.C2_RENDEZVOUS_SERVER }}"
+  C2_RS_PUB_KEY: "${{ vars.C2_RS_PUB_KEY }}"
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: deb, file: c2-remote-helper-x86_64.deb, on: ubuntu-22.04 }
+          - { kind: deb, file: c2-remote-helper-x86_64.deb, on: ubuntu-24.04 }
+          - { kind: appimage, file: c2-remote-helper-x86_64.AppImage, on: ubuntu-22.04 }
+          - { kind: appimage, file: c2-remote-helper-x86_64.AppImage, on: ubuntu-24.04 }
+    runs-on: ${{ matrix.on }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Download
+        run: curl -fsSLO "https://github.com/${{ github.repository }}/releases/download/c2-nightly/${{ matrix.file }}"
+      - name: Test
+        run: bash res/c2-linux-test.sh ${{ matrix.kind }} ${{ matrix.file }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: tela-${{ matrix.kind }}-${{ matrix.on }}
+          path: c2-linux-screenshot.png
+          if-no-files-found: ignore
